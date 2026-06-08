@@ -127,7 +127,9 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
     @ProcessAsync
     @ConfigurationProperties(prefix = "flowable.process.async.executor")
     public AsyncJobExecutorConfiguration processAsyncExecutorConfiguration() {
-        return new AsyncJobExecutorConfiguration();
+        AsyncJobExecutorConfiguration configuration = new AsyncJobExecutorConfiguration();
+        applyCommonAsyncExecutorProperties(configuration);
+        return configuration;
     }
 
     /**
@@ -152,7 +154,9 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
     @ConfigurationProperties(prefix = "flowable.process.async-history.executor")
     @ConditionalOnProperty(prefix = "flowable.process", name = "async-history.enable")
     public AsyncJobExecutorConfiguration processAsyncHistoryExecutorConfiguration() {
-        return new AsyncJobExecutorConfiguration();
+        AsyncJobExecutorConfiguration configuration = new AsyncJobExecutorConfiguration();
+        applyCommonAsyncExecutorProperties(configuration);
+        return configuration;
     }
 
     @Bean
@@ -176,9 +180,11 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
             ObjectProvider<VariableJsonMapper> variableJsonMapperProvider,
             @Process ObjectProvider<IdGenerator> processIdGenerator,
             ObjectProvider<IdGenerator> globalIdGenerator,
+            @ProcessAsync AsyncJobExecutorConfiguration asyncExecutorConfiguration,
             @ProcessAsync ObjectProvider<AsyncExecutor> asyncExecutorProvider,
             @Qualifier("applicationTaskExecutor") ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> applicationTaskExecutorProvider,
             @ProcessAsyncHistory ObjectProvider<AsyncExecutor> asyncHistoryExecutorProvider,
+            @ProcessAsyncHistory ObjectProvider<AsyncJobExecutorConfiguration> asyncHistoryExecutorConfigurationProvider,
             ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> taskExecutor,
             @Process ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> processTaskExecutor,
             @Qualifier("flowableAsyncTaskInvokerTaskExecutor") ObjectProvider<AsyncTaskExecutor> asyncTaskInvokerTaskExecutor,
@@ -198,6 +204,8 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
             conf.setDeploymentName(flowableProperties.getDeploymentName());
         }
 
+        conf.setAsyncExecutorConfiguration(asyncExecutorConfiguration);
+
         AsyncExecutor springAsyncExecutor = asyncExecutorProvider.getIfUnique();
         if (springAsyncExecutor != null) {
             conf.setAsyncExecutor(springAsyncExecutor);
@@ -205,11 +213,9 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
 
         org.springframework.core.task.AsyncTaskExecutor asyncTaskExecutor = getIfAvailable(processTaskExecutor, taskExecutor);
         if (asyncTaskExecutor == null) {
-            // Get the applicationTaskExecutor
             asyncTaskExecutor = applicationTaskExecutorProvider.getObject();
         }
         if (asyncTaskExecutor != null) {
-            // The task executors are shared
             org.flowable.common.engine.api.async.AsyncTaskExecutor flowableTaskExecutor = new SpringAsyncTaskExecutor(asyncTaskExecutor);
             conf.setAsyncTaskExecutor(flowableTaskExecutor);
             conf.setAsyncHistoryTaskExecutor(flowableTaskExecutor);
@@ -221,6 +227,7 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
             conf.setAsyncHistoryExecutor(springAsyncHistoryExecutor);
         }
 
+        asyncHistoryExecutorConfigurationProvider.ifAvailable(conf::setAsyncHistoryExecutorConfiguration);
         asyncTaskInvokerTaskExecutor.ifAvailable(conf::setAsyncTaskInvokerTaskExecutor);
 
         objectMapperProvider.ifAvailable(conf::setObjectMapper);
@@ -284,13 +291,16 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
         List<AutoDeploymentStrategy<ProcessEngine>> deploymentStrategies = processEngineAutoDeploymentStrategies.orderedStream().collect(Collectors.toList());
         CommonAutoDeploymentProperties deploymentProperties = this.autoDeploymentProperties.deploymentPropertiesForEngine(ScopeTypes.BPMN);
 
-        // Always add the out of the box auto deployment strategies as last
         deploymentStrategies.add(new DefaultAutoDeploymentStrategy(deploymentProperties));
         deploymentStrategies.add(new SingleResourceAutoDeploymentStrategy(deploymentProperties));
         deploymentStrategies.add(new ResourceParentFolderAutoDeploymentStrategy(deploymentProperties));
         conf.setDeploymentStrategies(deploymentStrategies);
 
         return conf;
+    }
+
+    protected void applyCommonAsyncExecutorProperties(AsyncJobExecutorConfiguration configuration) {
+        configuration.setMaxJobAge(flowableProperties.getAsyncExecutor().getMaxJobAge());
     }
     
     @Configuration(proxyBeanMethods = false)

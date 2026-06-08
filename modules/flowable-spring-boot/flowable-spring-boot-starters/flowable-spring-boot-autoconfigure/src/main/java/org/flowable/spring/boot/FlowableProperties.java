@@ -20,6 +20,7 @@ import java.util.List;
 import org.flowable.common.engine.impl.history.HistoryLevel;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
+import org.springframework.boot.context.properties.NestedConfigurationProperty;
 import org.springframework.boot.convert.DurationUnit;
 
 /**
@@ -142,6 +143,12 @@ public class FlowableProperties {
      * Jackson is the default and jackson2 is deprecated for removal.
      */
     private String variableJsonMapper = "jackson";
+
+    /**
+     * Common async executor properties applied to all engine async executors unless they are overridden by engine specific configuration.
+     */
+    @NestedConfigurationProperty
+    private final AsyncExecutor asyncExecutor = new AsyncExecutor();
 
     public boolean isAsyncExecutorActivate() {
         return asyncExecutorActivate;
@@ -413,5 +420,22 @@ public class FlowableProperties {
 
     public void setVariableJsonMapper(String variableJsonMapper) {
         this.variableJsonMapper = variableJsonMapper;
+    }
+
+    public AsyncExecutor getAsyncExecutor() {
+        return asyncExecutor;
+    }
+
+    public static class AsyncExecutor {
+
+        private Duration maxJobAge;
+
+        public Duration getMaxJobAge() {
+            return maxJobAge;
+        }
+
+        public void setMaxJobAge(Duration maxJobAge) {
+            this.maxJobAge = maxJobAge;
+        }
     }
 }

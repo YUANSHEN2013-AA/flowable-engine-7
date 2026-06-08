@@ -1,0 +1,319 @@
+diff --git a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
+index 46615eaa54..13fa3f5c73 100644
+--- a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
++++ b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
+@@ -67,6 +67,11 @@ public class AsyncJobExecutorConfiguration {
+      */
+     private int maxAsyncJobsDuePerAcquisition = 512;
+ 
++    /**
++     * The maximum age an async job can have to be considered for acquisition.
++     */
++    private Duration maxJobAge;
++
+     /**
+      * The time the timer acquisition thread should wait before executing the next acquire logic.
+      */
+@@ -240,6 +245,14 @@ public class AsyncJobExecutorConfiguration {
+         this.maxAsyncJobsDuePerAcquisition = maxAsyncJobsDuePerAcquisition;
+     }
+ 
++    public Duration getMaxJobAge() {
++        return maxJobAge;
++    }
++
++    public void setMaxJobAge(Duration maxJobAge) {
++        this.maxJobAge = maxJobAge;
++    }
++
+     public Duration getDefaultTimerJobAcquireWaitTime() {
+         return defaultTimerJobAcquireWaitTime;
+     }
+diff --git a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java
+index 24010f16b1..38516e86d3 100644
+--- a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java
++++ b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java
+@@ -12,7 +12,10 @@
+  */
+ package org.flowable.job.service.impl.cmd;
+ 
++import java.time.Duration;
++import java.util.ArrayList;
+ import java.util.Calendar;
++import java.util.Date;
+ import java.util.GregorianCalendar;
+ import java.util.List;
+ 
+@@ -20,6 +23,7 @@ import org.flowable.common.engine.impl.Page;
+ import org.flowable.common.engine.impl.interceptor.Command;
+ import org.flowable.common.engine.impl.interceptor.CommandContext;
+ import org.flowable.job.service.JobServiceConfiguration;
++import org.flowable.job.service.impl.asyncexecutor.AbstractAsyncExecutor;
+ import org.flowable.job.service.impl.asyncexecutor.AsyncExecutor;
+ import org.flowable.job.service.impl.persistence.entity.JobInfoEntity;
+ import org.flowable.job.service.impl.persistence.entity.JobInfoEntityManager;
+@@ -49,7 +53,7 @@ public class AcquireJobsCmd implements Command<List<? extends JobInfoEntity>> {
+     public List<? extends JobInfoEntity> execute(CommandContext commandContext) {
+         int maxResults = Math.min(remainingCapacity, asyncExecutor.getMaxAsyncJobsDuePerAcquisition());
+         List<String> enabledCategories = asyncExecutor.getJobServiceConfiguration().getEnabledJobCategories();
+-        List<? extends JobInfoEntity> jobs = jobEntityManager.findJobsToExecute(enabledCategories, new Page(0, maxResults));
++        List<? extends JobInfoEntity> jobs = findJobsToExecute(enabledCategories, maxResults);
+ 
+         for (JobInfoEntity job : jobs) {
+             lockJob(job, asyncExecutor.getAsyncJobLockTimeInMillis(), asyncExecutor.getJobServiceConfiguration());
+@@ -58,6 +62,51 @@ public class AcquireJobsCmd implements Command<List<? extends JobInfoEntity>> {
+         return jobs;
+     }
+ 
++    protected List<? extends JobInfoEntity> findJobsToExecute(List<String> enabledCategories, int maxResults) {
++        Duration maxJobAge = getMaxJobAge();
++        if (maxJobAge == null || maxJobAge.isZero() || maxJobAge.isNegative()) {
++            return jobEntityManager.findJobsToExecute(enabledCategories, new Page(0, maxResults));
++        }
++
++        Date minCreateTime = Date.from(asyncExecutor.getJobServiceConfiguration().getClock().getCurrentTime().toInstant().minus(maxJobAge));
++        List<JobInfoEntity> jobs = new ArrayList<>(maxResults);
++        int start = 0;
++
++        while (jobs.size() < maxResults) {
++            int pageSize = maxResults - jobs.size();
++            List<? extends JobInfoEntity> pagedJobs = jobEntityManager.findJobsToExecute(enabledCategories, new Page(start, pageSize));
++            if (pagedJobs.isEmpty()) {
++                break;
++            }
++
++            for (JobInfoEntity job : pagedJobs) {
++                if (isJobEligible(job, minCreateTime)) {
++                    jobs.add(job);
++                }
++            }
++
++            if (pagedJobs.size() < pageSize) {
++                break;
++            }
++
++            start += pagedJobs.size();
++        }
++
++        return jobs;
++    }
++
++    protected boolean isJobEligible(JobInfoEntity job, Date minCreateTime) {
++        Date createTime = job.getCreateTime();
++        return createTime == null || !createTime.before(minCreateTime);
++    }
++
++    protected Duration getMaxJobAge() {
++        if (asyncExecutor instanceof AbstractAsyncExecutor abstractAsyncExecutor) {
++            return abstractAsyncExecutor.getConfiguration().getMaxJobAge();
++        }
++        return null;
++    }
++
+     protected void lockJob(JobInfoEntity job, int lockTimeInMillis, JobServiceConfiguration jobServiceConfiguration) {
+         GregorianCalendar gregorianCalendar = calculateLockExpirationTime(lockTimeInMillis, jobServiceConfiguration);
+         job.setLockOwner(asyncExecutor.getLockOwner());
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/FlowableProperties.java b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/FlowableProperties.java
+index e73824a17a..13d7bd9945 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/FlowableProperties.java
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/FlowableProperties.java
+@@ -20,6 +20,7 @@ import java.util.List;
+ import org.flowable.common.engine.impl.history.HistoryLevel;
+ import org.springframework.boot.context.properties.ConfigurationProperties;
+ import org.springframework.boot.context.properties.DeprecatedConfigurationProperty;
++import org.springframework.boot.context.properties.NestedConfigurationProperty;
+ import org.springframework.boot.convert.DurationUnit;
+ 
+ /**
+@@ -143,6 +144,12 @@ public class FlowableProperties {
+      */
+     private String variableJsonMapper = "jackson";
+ 
++    /**
++     * Common async executor properties applied to all engine async executors unless they are overridden by engine specific configuration.
++     */
++    @NestedConfigurationProperty
++    private final AsyncExecutor asyncExecutor = new AsyncExecutor();
++
+     public boolean isAsyncExecutorActivate() {
+         return asyncExecutorActivate;
+     }
+@@ -414,4 +421,21 @@ public class FlowableProperties {
+     public void setVariableJsonMapper(String variableJsonMapper) {
+         this.variableJsonMapper = variableJsonMapper;
+     }
++
++    public AsyncExecutor getAsyncExecutor() {
++        return asyncExecutor;
++    }
++
++    public static class AsyncExecutor {
++
++        private Duration maxJobAge;
++
++        public Duration getMaxJobAge() {
++            return maxJobAge;
++        }
++
++        public void setMaxJobAge(Duration maxJobAge) {
++            this.maxJobAge = maxJobAge;
++        }
++    }
+ }
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java
+index 8eb46cb3cb..1f72b86187 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java
+@@ -127,7 +127,9 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+     @ProcessAsync
+     @ConfigurationProperties(prefix = "flowable.process.async.executor")
+     public AsyncJobExecutorConfiguration processAsyncExecutorConfiguration() {
+-        return new AsyncJobExecutorConfiguration();
++        AsyncJobExecutorConfiguration configuration = new AsyncJobExecutorConfiguration();
++        applyCommonAsyncExecutorProperties(configuration);
++        return configuration;
+     }
+ 
+     /**
+@@ -152,7 +154,9 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+     @ConfigurationProperties(prefix = "flowable.process.async-history.executor")
+     @ConditionalOnProperty(prefix = "flowable.process", name = "async-history.enable")
+     public AsyncJobExecutorConfiguration processAsyncHistoryExecutorConfiguration() {
+-        return new AsyncJobExecutorConfiguration();
++        AsyncJobExecutorConfiguration configuration = new AsyncJobExecutorConfiguration();
++        applyCommonAsyncExecutorProperties(configuration);
++        return configuration;
+     }
+ 
+     @Bean
+@@ -176,9 +180,11 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+             ObjectProvider<VariableJsonMapper> variableJsonMapperProvider,
+             @Process ObjectProvider<IdGenerator> processIdGenerator,
+             ObjectProvider<IdGenerator> globalIdGenerator,
++            @ProcessAsync AsyncJobExecutorConfiguration asyncExecutorConfiguration,
+             @ProcessAsync ObjectProvider<AsyncExecutor> asyncExecutorProvider,
+             @Qualifier("applicationTaskExecutor") ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> applicationTaskExecutorProvider,
+             @ProcessAsyncHistory ObjectProvider<AsyncExecutor> asyncHistoryExecutorProvider,
++            @ProcessAsyncHistory ObjectProvider<AsyncJobExecutorConfiguration> asyncHistoryExecutorConfigurationProvider,
+             ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> taskExecutor,
+             @Process ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> processTaskExecutor,
+             @Qualifier("flowableAsyncTaskInvokerTaskExecutor") ObjectProvider<AsyncTaskExecutor> asyncTaskInvokerTaskExecutor,
+@@ -198,6 +204,8 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+             conf.setDeploymentName(flowableProperties.getDeploymentName());
+         }
+ 
++        conf.setAsyncExecutorConfiguration(asyncExecutorConfiguration);
++
+         AsyncExecutor springAsyncExecutor = asyncExecutorProvider.getIfUnique();
+         if (springAsyncExecutor != null) {
+             conf.setAsyncExecutor(springAsyncExecutor);
+@@ -205,11 +213,9 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+ 
+         org.springframework.core.task.AsyncTaskExecutor asyncTaskExecutor = getIfAvailable(processTaskExecutor, taskExecutor);
+         if (asyncTaskExecutor == null) {
+-            // Get the applicationTaskExecutor
+             asyncTaskExecutor = applicationTaskExecutorProvider.getObject();
+         }
+         if (asyncTaskExecutor != null) {
+-            // The task executors are shared
+             org.flowable.common.engine.api.async.AsyncTaskExecutor flowableTaskExecutor = new SpringAsyncTaskExecutor(asyncTaskExecutor);
+             conf.setAsyncTaskExecutor(flowableTaskExecutor);
+             conf.setAsyncHistoryTaskExecutor(flowableTaskExecutor);
+@@ -221,6 +227,7 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+             conf.setAsyncHistoryExecutor(springAsyncHistoryExecutor);
+         }
+ 
++        asyncHistoryExecutorConfigurationProvider.ifAvailable(conf::setAsyncHistoryExecutorConfiguration);
+         asyncTaskInvokerTaskExecutor.ifAvailable(conf::setAsyncTaskInvokerTaskExecutor);
+ 
+         objectMapperProvider.ifAvailable(conf::setObjectMapper);
+@@ -284,7 +291,6 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+         List<AutoDeploymentStrategy<ProcessEngine>> deploymentStrategies = processEngineAutoDeploymentStrategies.orderedStream().collect(Collectors.toList());
+         CommonAutoDeploymentProperties deploymentProperties = this.autoDeploymentProperties.deploymentPropertiesForEngine(ScopeTypes.BPMN);
+ 
+-        // Always add the out of the box auto deployment strategies as last
+         deploymentStrategies.add(new DefaultAutoDeploymentStrategy(deploymentProperties));
+         deploymentStrategies.add(new SingleResourceAutoDeploymentStrategy(deploymentProperties));
+         deploymentStrategies.add(new ResourceParentFolderAutoDeploymentStrategy(deploymentProperties));
+@@ -292,6 +298,10 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+ 
+         return conf;
+     }
++
++    protected void applyCommonAsyncExecutorProperties(AsyncJobExecutorConfiguration configuration) {
++        configuration.setMaxJobAge(flowableProperties.getAsyncExecutor().getMaxJobAge());
++    }
+     
+     @Configuration(proxyBeanMethods = false)
+     @ConditionalOnBean(type = {
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/cmmn/CmmnEngineAutoConfiguration.java b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/cmmn/CmmnEngineAutoConfiguration.java
+index f5bba87060..5b2ab8b242 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/cmmn/CmmnEngineAutoConfiguration.java
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/cmmn/CmmnEngineAutoConfiguration.java
+@@ -124,7 +124,9 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
+     @Cmmn
+     @ConfigurationProperties(prefix = "flowable.cmmn.async.executor")
+     public AsyncJobExecutorConfiguration cmmnAsyncExecutorConfiguration() {
+-        return new AsyncJobExecutorConfiguration();
++        AsyncJobExecutorConfiguration configuration = new AsyncJobExecutorConfiguration();
++        applyCommonAsyncExecutorProperties(configuration);
++        return configuration;
+     }
+ 
+     /**
+@@ -149,6 +151,7 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
+     public SpringCmmnEngineConfiguration cmmnEngineConfiguration(DataSource dataSource, PlatformTransactionManager platformTransactionManager,
+         ObjectProvider<ObjectMapper> objectMapperProvider,
+         ObjectProvider<VariableJsonMapper> variableJsonMapperProvider,
++        @Cmmn AsyncJobExecutorConfiguration asyncExecutorConfiguration,
+         @Cmmn ObjectProvider<AsyncExecutor> asyncExecutorProvider,
+         ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> taskExecutor,
+         @Cmmn ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> cmmnTaskExecutor,
+@@ -171,6 +174,8 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
+             configuration.setDeploymentName(cmmnProperties.getDeploymentName());
+         }
+ 
++        configuration.setAsyncExecutorConfiguration(asyncExecutorConfiguration);
++
+         AsyncExecutor asyncExecutor = asyncExecutorProvider.getIfUnique();
+         if (asyncExecutor != null) {
+             configuration.setAsyncExecutor(asyncExecutor);
+@@ -178,11 +183,9 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
+ 
+         org.springframework.core.task.AsyncTaskExecutor asyncTaskExecutor = getIfAvailable(cmmnTaskExecutor, taskExecutor);
+         if (asyncTaskExecutor == null) {
+-            // Get the applicationTaskExecutor
+             asyncTaskExecutor = applicationTaskExecutorProvider.getObject();
+         }
+         if (asyncTaskExecutor != null) {
+-            // The task executors are shared
+             org.flowable.common.engine.api.async.AsyncTaskExecutor flowableTaskExecutor = new SpringAsyncTaskExecutor(asyncTaskExecutor);
+             configuration.setAsyncTaskExecutor(flowableTaskExecutor);
+             configuration.setAsyncHistoryTaskExecutor(flowableTaskExecutor);
+@@ -221,7 +224,6 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
+         configuration.getHttpClientConfig().setSocketTimeout(httpProperties.getSocketTimeout());
+         configuration.getHttpClientConfig().setHttpClient(flowableHttpClient.getIfAvailable());
+ 
+-        //TODO Can it have different then the Process engine?
+         configuration.setHistoryLevel(flowableProperties.getHistoryLevel());
+ 
+         configuration.setEnableSafeCmmnXml(cmmnProperties.isEnableSafeXml());
+@@ -233,7 +235,6 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
+ 
+         List<AutoDeploymentStrategy<CmmnEngine>> deploymentStrategies = cmmnAutoDeploymentStrategies.orderedStream().collect(Collectors.toList());
+         CommonAutoDeploymentProperties deploymentProperties = this.autoDeploymentProperties.deploymentPropertiesForEngine(ScopeTypes.CMMN);
+-        // Always add the out of the box auto deployment strategies as last
+         deploymentStrategies.add(new DefaultAutoDeploymentStrategy(deploymentProperties));
+         deploymentStrategies.add(new SingleResourceAutoDeploymentStrategy(deploymentProperties));
+         deploymentStrategies.add(new ResourceParentFolderAutoDeploymentStrategy(deploymentProperties));
+@@ -247,6 +248,10 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
+         return configuration;
+     }
+ 
++    protected void applyCommonAsyncExecutorProperties(AsyncJobExecutorConfiguration configuration) {
++        configuration.setMaxJobAge(flowableProperties.getAsyncExecutor().getMaxJobAge());
++    }
++
+     @Configuration(proxyBeanMethods = false)
+     @ConditionalOnBean(type = {
+         "org.flowable.spring.SpringProcessEngineConfiguration"

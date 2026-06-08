@@ -12,7 +12,10 @@
  */
 package org.flowable.job.service.impl.cmd;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.List;
 
@@ -20,6 +23,7 @@ import org.flowable.common.engine.impl.Page;
 import org.flowable.common.engine.impl.interceptor.Command;
 import org.flowable.common.engine.impl.interceptor.CommandContext;
 import org.flowable.job.service.JobServiceConfiguration;
+import org.flowable.job.service.impl.asyncexecutor.AbstractAsyncExecutor;
 import org.flowable.job.service.impl.asyncexecutor.AsyncExecutor;
 import org.flowable.job.service.impl.persistence.entity.JobInfoEntity;
 import org.flowable.job.service.impl.persistence.entity.JobInfoEntityManager;
@@ -49,13 +53,58 @@ public class AcquireJobsCmd implements Command<List<? extends JobInfoEntity>> {
     public List<? extends JobInfoEntity> execute(CommandContext commandContext) {
         int maxResults = Math.min(remainingCapacity, asyncExecutor.getMaxAsyncJobsDuePerAcquisition());
         List<String> enabledCategories = asyncExecutor.getJobServiceConfiguration().getEnabledJobCategories();
-        List<? extends JobInfoEntity> jobs = jobEntityManager.findJobsToExecute(enabledCategories, new Page(0, maxResults));
+        List<? extends JobInfoEntity> jobs = findJobsToExecute(enabledCategories, maxResults);
 
         for (JobInfoEntity job : jobs) {
             lockJob(job, asyncExecutor.getAsyncJobLockTimeInMillis(), asyncExecutor.getJobServiceConfiguration());
         }
 
         return jobs;
+    }
+
+    protected List<? extends JobInfoEntity> findJobsToExecute(List<String> enabledCategories, int maxResults) {
+        Duration maxJobAge = getMaxJobAge();
+        if (maxJobAge == null || maxJobAge.isZero() || maxJobAge.isNegative()) {
+            return jobEntityManager.findJobsToExecute(enabledCategories, new Page(0, maxResults));
+        }
+
+        Date minCreateTime = Date.from(asyncExecutor.getJobServiceConfiguration().getClock().getCurrentTime().toInstant().minus(maxJobAge));
+        List<JobInfoEntity> jobs = new ArrayList<>(maxResults);
+        int start = 0;
+
+        while (jobs.size() < maxResults) {
+            int pageSize = maxResults - jobs.size();
+            List<? extends JobInfoEntity> pagedJobs = jobEntityManager.findJobsToExecute(enabledCategories, new Page(start, pageSize));
+            if (pagedJobs.isEmpty()) {
+                break;
+            }
+
+            for (JobInfoEntity job : pagedJobs) {
+                if (isJobEligible(job, minCreateTime)) {
+                    jobs.add(job);
+                }
+            }
+
+            if (pagedJobs.size() < pageSize) {
+                break;
+            }
+
+            start += pagedJobs.size();
+        }
+
+        return jobs;
+    }
+
+    protected boolean isJobEligible(JobInfoEntity job, Date minCreateTime) {
+        Date createTime = job.getCreateTime();
+        return createTime == null || !createTime.before(minCreateTime);
+    }
+
+    protected Duration getMaxJobAge() {
+        if (asyncExecutor instanceof AbstractAsyncExecutor abstractAsyncExecutor) {
+            return abstractAsyncExecutor.getConfiguration().getMaxJobAge();
+        }
+        return null;
     }
 
     protected void lockJob(JobInfoEntity job, int lockTimeInMillis, JobServiceConfiguration jobServiceConfiguration) {

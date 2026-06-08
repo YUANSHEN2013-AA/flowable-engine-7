@@ -68,6 +68,11 @@ public class AsyncJobExecutorConfiguration {
     private int maxAsyncJobsDuePerAcquisition = 512;
 
     /**
+     * The maximum age an async job can have to be considered for acquisition.
+     */
+    private Duration maxJobAge;
+
+    /**
      * The time the timer acquisition thread should wait before executing the next acquire logic.
      */
     private Duration defaultTimerJobAcquireWaitTime = Duration.ofSeconds(10);
@@ -238,6 +243,14 @@ public class AsyncJobExecutorConfiguration {
 
     public void setMaxAsyncJobsDuePerAcquisition(int maxAsyncJobsDuePerAcquisition) {
         this.maxAsyncJobsDuePerAcquisition = maxAsyncJobsDuePerAcquisition;
+    }
+
+    public Duration getMaxJobAge() {
+        return maxJobAge;
+    }
+
+    public void setMaxJobAge(Duration maxJobAge) {
+        this.maxJobAge = maxJobAge;
     }
 
     public Duration getDefaultTimerJobAcquireWaitTime() {

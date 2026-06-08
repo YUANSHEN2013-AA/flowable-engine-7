@@ -124,7 +124,9 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
     @Cmmn
     @ConfigurationProperties(prefix = "flowable.cmmn.async.executor")
     public AsyncJobExecutorConfiguration cmmnAsyncExecutorConfiguration() {
-        return new AsyncJobExecutorConfiguration();
+        AsyncJobExecutorConfiguration configuration = new AsyncJobExecutorConfiguration();
+        applyCommonAsyncExecutorProperties(configuration);
+        return configuration;
     }
 
     /**
@@ -149,6 +151,7 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
     public SpringCmmnEngineConfiguration cmmnEngineConfiguration(DataSource dataSource, PlatformTransactionManager platformTransactionManager,
         ObjectProvider<ObjectMapper> objectMapperProvider,
         ObjectProvider<VariableJsonMapper> variableJsonMapperProvider,
+        @Cmmn AsyncJobExecutorConfiguration asyncExecutorConfiguration,
         @Cmmn ObjectProvider<AsyncExecutor> asyncExecutorProvider,
         ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> taskExecutor,
         @Cmmn ObjectProvider<org.springframework.core.task.AsyncTaskExecutor> cmmnTaskExecutor,
@@ -171,6 +174,8 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
             configuration.setDeploymentName(cmmnProperties.getDeploymentName());
         }
 
+        configuration.setAsyncExecutorConfiguration(asyncExecutorConfiguration);
+
         AsyncExecutor asyncExecutor = asyncExecutorProvider.getIfUnique();
         if (asyncExecutor != null) {
             configuration.setAsyncExecutor(asyncExecutor);
@@ -178,11 +183,9 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
 
         org.springframework.core.task.AsyncTaskExecutor asyncTaskExecutor = getIfAvailable(cmmnTaskExecutor, taskExecutor);
         if (asyncTaskExecutor == null) {
-            // Get the applicationTaskExecutor
             asyncTaskExecutor = applicationTaskExecutorProvider.getObject();
         }
         if (asyncTaskExecutor != null) {
-            // The task executors are shared
             org.flowable.common.engine.api.async.AsyncTaskExecutor flowableTaskExecutor = new SpringAsyncTaskExecutor(asyncTaskExecutor);
             configuration.setAsyncTaskExecutor(flowableTaskExecutor);
             configuration.setAsyncHistoryTaskExecutor(flowableTaskExecutor);
@@ -221,7 +224,6 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
         configuration.getHttpClientConfig().setSocketTimeout(httpProperties.getSocketTimeout());
         configuration.getHttpClientConfig().setHttpClient(flowableHttpClient.getIfAvailable());
 
-        //TODO Can it have different then the Process engine?
         configuration.setHistoryLevel(flowableProperties.getHistoryLevel());
 
         configuration.setEnableSafeCmmnXml(cmmnProperties.isEnableSafeXml());
@@ -233,7 +235,6 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
 
         List<AutoDeploymentStrategy<CmmnEngine>> deploymentStrategies = cmmnAutoDeploymentStrategies.orderedStream().collect(Collectors.toList());
         CommonAutoDeploymentProperties deploymentProperties = this.autoDeploymentProperties.deploymentPropertiesForEngine(ScopeTypes.CMMN);
-        // Always add the out of the box auto deployment strategies as last
         deploymentStrategies.add(new DefaultAutoDeploymentStrategy(deploymentProperties));
         deploymentStrategies.add(new SingleResourceAutoDeploymentStrategy(deploymentProperties));
         deploymentStrategies.add(new ResourceParentFolderAutoDeploymentStrategy(deploymentProperties));
@@ -245,6 +246,10 @@ public class CmmnEngineAutoConfiguration extends AbstractSpringEngineAutoConfigu
         configuration.setCleanInstancesBatchSize(flowableProperties.getHistoryCleaningBatchSize());
 
         return configuration;
+    }
+
+    protected void applyCommonAsyncExecutorProperties(AsyncJobExecutorConfiguration configuration) {
+        configuration.setMaxJobAge(flowableProperties.getAsyncExecutor().getMaxJobAge());
     }
 
     @Configuration(proxyBeanMethods = false)
