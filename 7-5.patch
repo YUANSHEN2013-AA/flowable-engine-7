@@ -1,0 +1,75 @@
+diff --git a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AbstractAsyncExecutor.java b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AbstractAsyncExecutor.java
+index ffe1d4ab27..535ebb5c57 100644
+--- a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AbstractAsyncExecutor.java
++++ b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AbstractAsyncExecutor.java
+@@ -456,6 +456,22 @@ public abstract class AbstractAsyncExecutor implements AsyncExecutor {
+         configuration.setTenantId(tenantId);
+     }
+ 
++    public Duration getMaxJobAge() {
++        return configuration.getMaxJobAge();
++    }
++
++    public void setMaxJobAge(Duration maxJobAge) {
++        configuration.setMaxJobAge(maxJobAge);
++    }
++
++    public int getMaxJobAgeInMillis() {
++        return (int) configuration.getMaxJobAge().toMillis();
++    }
++
++    public void setMaxJobAgeInMillis(int maxJobAgeInMillis) {
++        configuration.setMaxJobAge(Duration.ofMillis(maxJobAgeInMillis));
++    }
++
+     public AsyncJobExecutorConfiguration getConfiguration() {
+         return configuration;
+     }
+diff --git a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
+index 46615eaa54..38e5a3b190 100644
+--- a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
++++ b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
+@@ -160,6 +160,12 @@ public class AsyncJobExecutorConfiguration {
+      */
+     private String tenantId;
+ 
++    /**
++     * The maximum age of a job before it is considered expired.
++     * Jobs older than this duration will be marked as expired and will not be executed.
++     */
++    private Duration maxJobAge = Duration.ofHours(24);
++
+     public boolean isAsyncJobAcquisitionEnabled() {
+         return asyncJobAcquisitionEnabled;
+     }
+@@ -406,4 +412,18 @@ public class AsyncJobExecutorConfiguration {
+         this.tenantId = tenantId;
+     }
+ 
++    public Duration getMaxJobAge() {
++        return maxJobAge;
++    }
++
++    public void setMaxJobAge(Duration maxJobAge) {
++        this.maxJobAge = maxJobAge;
++    }
++
++    // This is for backwards compatibility so property exists like it used to exist
++    @Deprecated
++    public void setMaxJobAgeInMillis(int maxJobAgeInMillis) {
++        this.maxJobAge = Duration.ofMillis(maxJobAgeInMillis);
++    }
++
+ }
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
+index 18055e9c6f..6f2cf3d3f3 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports
+@@ -3,6 +3,7 @@ org.flowable.spring.boot.EndpointAutoConfiguration
+ org.flowable.spring.boot.RestApiAutoConfiguration
+ org.flowable.spring.boot.app.AppEngineServicesAutoConfiguration
+ org.flowable.spring.boot.app.AppEngineAutoConfiguration
++org.flowable.spring.boot.asyncexecutor.FlowableAsyncExecutorAutoConfiguration
+ org.flowable.spring.boot.ProcessEngineServicesAutoConfiguration
+ org.flowable.spring.boot.ProcessEngineAutoConfiguration
+ org.flowable.spring.boot.FlowableJpaAutoConfiguration

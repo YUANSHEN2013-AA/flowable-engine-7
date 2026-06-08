@@ -160,6 +160,12 @@ public class AsyncJobExecutorConfiguration {
      */
     private String tenantId;
 
+    /**
+     * The maximum age of a job before it is considered expired.
+     * Jobs older than this duration will be marked as expired and will not be executed.
+     */
+    private Duration maxJobAge = Duration.ofHours(24);
+
     public boolean isAsyncJobAcquisitionEnabled() {
         return asyncJobAcquisitionEnabled;
     }
@@ -404,6 +410,20 @@ public class AsyncJobExecutorConfiguration {
 
     public void setTenantId(String tenantId) {
         this.tenantId = tenantId;
+    }
+
+    public Duration getMaxJobAge() {
+        return maxJobAge;
+    }
+
+    public void setMaxJobAge(Duration maxJobAge) {
+        this.maxJobAge = maxJobAge;
+    }
+
+    // This is for backwards compatibility so property exists like it used to exist
+    @Deprecated
+    public void setMaxJobAgeInMillis(int maxJobAgeInMillis) {
+        this.maxJobAge = Duration.ofMillis(maxJobAgeInMillis);
     }
 
 }

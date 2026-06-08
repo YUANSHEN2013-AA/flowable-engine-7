@@ -1,0 +1,9 @@
+FROM eclipse-temurin:17-jdk-alpine
+
+WORKDIR /app
+
+COPY modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/target/*.jar /app/flowable-autoconfigure.jar
+
+ENV FLOWABLE_ASYNC_EXECUTOR_MAX_JOB_AGE=PT48H
+
+CMD ["java", "-jar", "/app/flowable-autoconfigure.jar"]

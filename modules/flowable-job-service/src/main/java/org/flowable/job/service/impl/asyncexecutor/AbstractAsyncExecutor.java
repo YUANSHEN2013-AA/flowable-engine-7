@@ -456,6 +456,22 @@ public abstract class AbstractAsyncExecutor implements AsyncExecutor {
         configuration.setTenantId(tenantId);
     }
 
+    public Duration getMaxJobAge() {
+        return configuration.getMaxJobAge();
+    }
+
+    public void setMaxJobAge(Duration maxJobAge) {
+        configuration.setMaxJobAge(maxJobAge);
+    }
+
+    public int getMaxJobAgeInMillis() {
+        return (int) configuration.getMaxJobAge().toMillis();
+    }
+
+    public void setMaxJobAgeInMillis(int maxJobAgeInMillis) {
+        configuration.setMaxJobAge(Duration.ofMillis(maxJobAgeInMillis));
+    }
+
     public AsyncJobExecutorConfiguration getConfiguration() {
         return configuration;
     }

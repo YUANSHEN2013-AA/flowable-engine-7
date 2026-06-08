@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  flowable-test:
+    build:
+      context: .
+      dockerfile: Dockerfile.async-executor-test
+    environment:
+      - FLOWABLE_ASYNC_EXECUTOR_MAX_JOB_AGE=PT72H
+      - SPRING_DATASOURCE_URL=jdbc:h2:mem:flowable;DB_CLOSE_DELAY=-1
+      - SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.h2.Driver
+      - SPRING_DATASOURCE_USERNAME=sa
+      - SPRING_DATASOURCE_PASSWORD=
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/target:/app
