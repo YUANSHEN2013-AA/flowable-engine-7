@@ -84,7 +84,8 @@ import tools.jackson.databind.ObjectMapper;
     FlowableProcessProperties.class,
     FlowableAppProperties.class,
     FlowableIdmProperties.class,
-    FlowableEventRegistryProperties.class
+    FlowableEventRegistryProperties.class,
+    FlowableAsyncExecutorProperties.class
 })
 @AutoConfiguration(after = {
     FlowableJpaAutoConfiguration.class,
@@ -107,11 +108,13 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
     protected final FlowableMailProperties mailProperties;
     protected final FlowableHttpProperties httpProperties;
     protected final FlowableAutoDeploymentProperties autoDeploymentProperties;
+    protected final FlowableAsyncExecutorProperties asyncExecutorProperties;
 
     public ProcessEngineAutoConfiguration(FlowableProperties flowableProperties, FlowableProcessProperties processProperties,
         FlowableAppProperties appProperties, FlowableIdmProperties idmProperties, 
         FlowableEventRegistryProperties eventProperties, FlowableMailProperties mailProperties,
-        FlowableHttpProperties httpProperties, FlowableAutoDeploymentProperties autoDeploymentProperties) {
+        FlowableHttpProperties httpProperties, FlowableAutoDeploymentProperties autoDeploymentProperties,
+        FlowableAsyncExecutorProperties asyncExecutorProperties) {
         
         super(flowableProperties);
         this.processProperties = processProperties;
@@ -121,6 +124,7 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
         this.mailProperties = mailProperties;
         this.httpProperties = httpProperties;
         this.autoDeploymentProperties = autoDeploymentProperties;
+        this.asyncExecutorProperties = asyncExecutorProperties;
     }
 
     @Bean
@@ -235,6 +239,10 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
 
         conf.setAsyncExecutorActivate(flowableProperties.isAsyncExecutorActivate());
         conf.setAsyncHistoryExecutorActivate(flowableProperties.isAsyncHistoryExecutorActivate());
+
+        if (asyncExecutorProperties.getMaxJobAge() != null) {
+            conf.setAsyncExecutorMaxJobAge(asyncExecutorProperties.getMaxJobAge());
+        }
 
         conf.setMailServerHost(mailProperties.getHost());
         conf.setMailServerPort(mailProperties.getPort());

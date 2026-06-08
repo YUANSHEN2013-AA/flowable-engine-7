@@ -167,6 +167,20 @@ public class ProcessEngineAutoConfigurationTest {
     }
 
     @Test
+    public void maxJobAgeProperty() {
+        contextRunner.withPropertyValues(
+            "flowable.async-executor.max-job-age=PT10M"
+        ).run(context -> {
+            ProcessEngine engine = context.getBean(ProcessEngine.class);
+            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
+
+            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isEqualTo(Duration.ofMinutes(10));
+
+            deleteDeployments(engine);
+        });
+    }
+
+    @Test
     public void standaloneProcessEngineWithBasicDatasource() {
         contextRunner.run(context -> {
             assertThat(context).as("Process engine")
