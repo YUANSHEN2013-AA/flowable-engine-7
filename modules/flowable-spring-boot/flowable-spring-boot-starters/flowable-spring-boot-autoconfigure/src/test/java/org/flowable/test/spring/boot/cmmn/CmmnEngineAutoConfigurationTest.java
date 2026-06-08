@@ -764,6 +764,26 @@ public class CmmnEngineAutoConfigurationTest {
     }
 
     @Test
+    void asyncExecutorMaxJobAge() {
+        contextRunner
+                .withPropertyValues(
+                        "flowable.cmmn.deploy-resources=false",
+                        "flowable.cmmn.async.executor.max-job-age=PT45M"
+                )
+                .run(context -> {
+                    assertThat(context)
+                            .hasBean("cmmnAsyncExecutor")
+                            .hasSingleBean(CmmnEngineConfiguration.class);
+
+                    CmmnEngineConfiguration configuration = context.getBean(CmmnEngineConfiguration.class);
+                    SpringAsyncExecutor executor = context.getBean("cmmnAsyncExecutor", SpringAsyncExecutor.class);
+
+                    assertThat(configuration.getAsyncExecutor()).isEqualTo(executor);
+                    assertThat(executor.getConfiguration().getMaxJobAge()).isEqualTo(Duration.ofMinutes(45));
+                });
+    }
+
+    @Test
     void taskInvokerWithCustomProperties() {
         contextRunner
                 .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))

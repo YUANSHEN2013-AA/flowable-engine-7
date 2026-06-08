@@ -101,4 +101,16 @@ public interface AsyncExecutor {
      */
     void setTaskExecutor(AsyncTaskExecutor taskExecutor);
 
+    /**
+     * Returns the configuration for this async executor.
+     * @return the configuration
+     */
+    AsyncJobExecutorConfiguration getConfiguration();
+
+    /**
+     * Sets the configuration for this async executor.
+     * @param configuration the configuration to set
+     */
+    void setConfiguration(AsyncJobExecutorConfiguration configuration);
+
 }

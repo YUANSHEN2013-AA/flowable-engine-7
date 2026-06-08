@@ -843,6 +843,33 @@ public class ProcessEngineAutoConfigurationTest {
     }
 
     @Test
+    void asyncExecutorMaxJobAge() {
+        contextRunner
+                .withPropertyValues(
+                        "flowable.check-process-definitions=false",
+                        "flowable.process.async.executor.max-job-age=PT1H",
+                        "flowable.process.async-history.enable=true",
+                        "flowable.process.async-history.executor.max-job-age=PT30M"
+                )
+                .run(context -> {
+                    assertThat(context)
+                            .hasBean("processAsyncExecutor")
+                            .hasBean("asyncHistoryExecutor")
+                            .hasSingleBean(ProcessEngineConfigurationImpl.class);
+
+                    ProcessEngineConfigurationImpl configuration = context.getBean(ProcessEngineConfigurationImpl.class);
+                    SpringAsyncExecutor asyncExecutor = context.getBean("processAsyncExecutor", SpringAsyncExecutor.class);
+                    SpringAsyncHistoryExecutor asyncHistoryExecutor = context.getBean("asyncHistoryExecutor", SpringAsyncHistoryExecutor.class);
+
+                    assertThat(configuration.getAsyncExecutor()).isEqualTo(asyncExecutor);
+                    assertThat(configuration.getAsyncHistoryExecutor()).isEqualTo(asyncHistoryExecutor);
+
+                    assertThat(asyncExecutor.getConfiguration().getMaxJobAge()).isEqualTo(Duration.ofHours(1));
+                    assertThat(asyncHistoryExecutor.getConfiguration().getMaxJobAge()).isEqualTo(Duration.ofMinutes(30));
+                });
+    }
+
+    @Test
     void taskInvokerWithCustomProperties() {
         contextRunner
                 .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))

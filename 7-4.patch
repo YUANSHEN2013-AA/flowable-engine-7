@@ -1,0 +1,196 @@
+diff --git a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncExecutor.java b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncExecutor.java
+index 80719e45cb..1901c3daa1 100644
+--- a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncExecutor.java
++++ b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncExecutor.java
+@@ -101,4 +101,16 @@ public interface AsyncExecutor {
+      */
+     void setTaskExecutor(AsyncTaskExecutor taskExecutor);
+ 
++    /**
++     * Returns the configuration for this async executor.
++     * @return the configuration
++     */
++    AsyncJobExecutorConfiguration getConfiguration();
++
++    /**
++     * Sets the configuration for this async executor.
++     * @param configuration the configuration to set
++     */
++    void setConfiguration(AsyncJobExecutorConfiguration configuration);
++
+ }
+diff --git a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
+index 46615eaa54..cc6de3ad0c 100644
+--- a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
++++ b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobExecutorConfiguration.java
+@@ -158,7 +158,12 @@ public class AsyncJobExecutorConfiguration {
+     /**
+      * The id of the tenant that the async executor should use when unlocking jobs.
+      */
+-    private String tenantId;
++    protected String tenantId;
++
++    /**
++     * The maximum age of a job that can be executed. If a job is older than this duration, it won't be executed.
++     */
++    protected Duration maxJobAge;
+ 
+     public boolean isAsyncJobAcquisitionEnabled() {
+         return asyncJobAcquisitionEnabled;
+@@ -406,4 +411,12 @@ public class AsyncJobExecutorConfiguration {
+         this.tenantId = tenantId;
+     }
+ 
++    public Duration getMaxJobAge() {
++        return maxJobAge;
++    }
++
++    public void setMaxJobAge(Duration maxJobAge) {
++        this.maxJobAge = maxJobAge;
++    }
++
+ }
+diff --git a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java
+index 8565be5de3..bf04cb1a31 100644
+--- a/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java
++++ b/modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java
+@@ -102,6 +102,26 @@ public class ExecuteAsyncRunnable implements Runnable {
+ 
+     protected void runInternally(JobExecutionObservation observation) {
+ 
++        // Check if job is too old to execute
++        if (job instanceof Job jobObject) {
++            Date createTime = jobObject.getCreateTime();
++            if (createTime != null && jobServiceConfiguration.getAsyncExecutor() != null) {
++                AsyncJobExecutorConfiguration asyncConfig = jobServiceConfiguration.getAsyncExecutor().getConfiguration();
++                Duration maxAge = asyncConfig.getMaxJobAge();
++                if (maxAge != null) {
++                    long jobAgeMillis = System.currentTimeMillis() - createTime.getTime();
++                    if (jobAgeMillis > maxAge.toMillis()) {
++                        if (LOGGER.isInfoEnabled()) {
++                            LOGGER.info("Job {} is too old (created at {}), skipping execution", job.getId(), createTime);
++                        }
++                        // Delete the old job
++                        deleteOldJob();
++                        return;
++                    }
++                }
++            }
++        }
++
+         if (job instanceof Job jobObject) {
+             InternalJobCompatibilityManager internalJobCompatibilityManager = jobServiceConfiguration.getInternalJobCompatibilityManager();
+             if (internalJobCompatibilityManager != null && internalJobCompatibilityManager.isFlowable5Job(jobObject)) {
+@@ -211,6 +231,17 @@ public class ExecuteAsyncRunnable implements Runnable {
+ 
+     }
+ 
++    protected void deleteOldJob() {
++        jobServiceConfiguration.getCommandExecutor().execute(commandContext -> {
++            if (job instanceof JobEntity) {
++                jobServiceConfiguration.getJobEntityManager().delete((JobEntity) job);
++            } else if (job instanceof JobInfoEntity) {
++                jobEntityManager.delete((JobInfoEntity) job);
++            }
++            return null;
++        });
++    }
++
+     protected void unlockJobIfNeeded() {
+         if (this.job instanceof HistoryJob) {
+             return;
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json
+index 050d700a1e..b7c4a3688c 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json
+@@ -714,6 +714,21 @@
+       "name": "flowable.process.async-history.executor.timer-runnable-needed",
+       "type": "java.lang.Boolean",
+       "defaultValue": false
++    },
++    {
++      "name": "flowable.cmmn.async.executor.max-job-age",
++      "type": "java.time.Duration",
++      "description": "The maximum age of a job that can be executed. If a job is older than this duration, it won't be executed."
++    },
++    {
++      "name": "flowable.process.async.executor.max-job-age",
++      "type": "java.time.Duration",
++      "description": "The maximum age of a job that can be executed. If a job is older than this duration, it won't be executed."
++    },
++    {
++      "name": "flowable.process.async-history.executor.max-job-age",
++      "type": "java.time.Duration",
++      "description": "The maximum age of a history job that can be executed. If a job is older than this duration, it won't be executed."
+     }
+   ],
+   "hints": [
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/cmmn/CmmnEngineAutoConfigurationTest.java b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/cmmn/CmmnEngineAutoConfigurationTest.java
+index d427e7cef5..8060552943 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/cmmn/CmmnEngineAutoConfigurationTest.java
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/cmmn/CmmnEngineAutoConfigurationTest.java
+@@ -763,6 +763,26 @@ public class CmmnEngineAutoConfigurationTest {
+                 });
+     }
+ 
++    @Test
++    void asyncExecutorMaxJobAge() {
++        contextRunner
++                .withPropertyValues(
++                        "flowable.cmmn.deploy-resources=false",
++                        "flowable.cmmn.async.executor.max-job-age=PT45M"
++                )
++                .run(context -> {
++                    assertThat(context)
++                            .hasBean("cmmnAsyncExecutor")
++                            .hasSingleBean(CmmnEngineConfiguration.class);
++
++                    CmmnEngineConfiguration configuration = context.getBean(CmmnEngineConfiguration.class);
++                    SpringAsyncExecutor executor = context.getBean("cmmnAsyncExecutor", SpringAsyncExecutor.class);
++
++                    assertThat(configuration.getAsyncExecutor()).isEqualTo(executor);
++                    assertThat(executor.getConfiguration().getMaxJobAge()).isEqualTo(Duration.ofMinutes(45));
++                });
++    }
++
+     @Test
+     void taskInvokerWithCustomProperties() {
+         contextRunner
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java
+index 8ae9daef37..8a97587ac6 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java
+@@ -842,6 +842,33 @@ public class ProcessEngineAutoConfigurationTest {
+                 });
+     }
+ 
++    @Test
++    void asyncExecutorMaxJobAge() {
++        contextRunner
++                .withPropertyValues(
++                        "flowable.check-process-definitions=false",
++                        "flowable.process.async.executor.max-job-age=PT1H",
++                        "flowable.process.async-history.enable=true",
++                        "flowable.process.async-history.executor.max-job-age=PT30M"
++                )
++                .run(context -> {
++                    assertThat(context)
++                            .hasBean("processAsyncExecutor")
++                            .hasBean("asyncHistoryExecutor")
++                            .hasSingleBean(ProcessEngineConfigurationImpl.class);
++
++                    ProcessEngineConfigurationImpl configuration = context.getBean(ProcessEngineConfigurationImpl.class);
++                    SpringAsyncExecutor asyncExecutor = context.getBean("processAsyncExecutor", SpringAsyncExecutor.class);
++                    SpringAsyncHistoryExecutor asyncHistoryExecutor = context.getBean("asyncHistoryExecutor", SpringAsyncHistoryExecutor.class);
++
++                    assertThat(configuration.getAsyncExecutor()).isEqualTo(asyncExecutor);
++                    assertThat(configuration.getAsyncHistoryExecutor()).isEqualTo(asyncHistoryExecutor);
++
++                    assertThat(asyncExecutor.getConfiguration().getMaxJobAge()).isEqualTo(Duration.ofHours(1));
++                    assertThat(asyncHistoryExecutor.getConfiguration().getMaxJobAge()).isEqualTo(Duration.ofMinutes(30));
++                });
++    }
++
+     @Test
+     void taskInvokerWithCustomProperties() {
+         contextRunner

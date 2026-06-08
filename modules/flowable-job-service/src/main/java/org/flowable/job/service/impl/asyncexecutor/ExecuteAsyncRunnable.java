@@ -102,6 +102,26 @@ public class ExecuteAsyncRunnable implements Runnable {
 
     protected void runInternally(JobExecutionObservation observation) {
 
+        // Check if job is too old to execute
+        if (job instanceof Job jobObject) {
+            Date createTime = jobObject.getCreateTime();
+            if (createTime != null && jobServiceConfiguration.getAsyncExecutor() != null) {
+                AsyncJobExecutorConfiguration asyncConfig = jobServiceConfiguration.getAsyncExecutor().getConfiguration();
+                Duration maxAge = asyncConfig.getMaxJobAge();
+                if (maxAge != null) {
+                    long jobAgeMillis = System.currentTimeMillis() - createTime.getTime();
+                    if (jobAgeMillis > maxAge.toMillis()) {
+                        if (LOGGER.isInfoEnabled()) {
+                            LOGGER.info("Job {} is too old (created at {}), skipping execution", job.getId(), createTime);
+                        }
+                        // Delete the old job
+                        deleteOldJob();
+                        return;
+                    }
+                }
+            }
+        }
+
         if (job instanceof Job jobObject) {
             InternalJobCompatibilityManager internalJobCompatibilityManager = jobServiceConfiguration.getInternalJobCompatibilityManager();
             if (internalJobCompatibilityManager != null && internalJobCompatibilityManager.isFlowable5Job(jobObject)) {
@@ -209,6 +229,17 @@ public class ExecuteAsyncRunnable implements Runnable {
 
         return true;
 
+    }
+
+    protected void deleteOldJob() {
+        jobServiceConfiguration.getCommandExecutor().execute(commandContext -> {
+            if (job instanceof JobEntity) {
+                jobServiceConfiguration.getJobEntityManager().delete((JobEntity) job);
+            } else if (job instanceof JobInfoEntity) {
+                jobEntityManager.delete((JobInfoEntity) job);
+            }
+            return null;
+        });
     }
 
     protected void unlockJobIfNeeded() {

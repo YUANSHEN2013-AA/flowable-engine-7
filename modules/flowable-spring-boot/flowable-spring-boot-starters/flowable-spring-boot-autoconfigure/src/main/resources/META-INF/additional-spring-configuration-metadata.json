@@ -714,6 +714,21 @@
       "name": "flowable.process.async-history.executor.timer-runnable-needed",
       "type": "java.lang.Boolean",
       "defaultValue": false
+    },
+    {
+      "name": "flowable.cmmn.async.executor.max-job-age",
+      "type": "java.time.Duration",
+      "description": "The maximum age of a job that can be executed. If a job is older than this duration, it won't be executed."
+    },
+    {
+      "name": "flowable.process.async.executor.max-job-age",
+      "type": "java.time.Duration",
+      "description": "The maximum age of a job that can be executed. If a job is older than this duration, it won't be executed."
+    },
+    {
+      "name": "flowable.process.async-history.executor.max-job-age",
+      "type": "java.time.Duration",
+      "description": "The maximum age of a history job that can be executed. If a job is older than this duration, it won't be executed."
     }
   ],
   "hints": [

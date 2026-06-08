@@ -158,7 +158,12 @@ public class AsyncJobExecutorConfiguration {
     /**
      * The id of the tenant that the async executor should use when unlocking jobs.
      */
-    private String tenantId;
+    protected String tenantId;
+
+    /**
+     * The maximum age of a job that can be executed. If a job is older than this duration, it won't be executed.
+     */
+    protected Duration maxJobAge;
 
     public boolean isAsyncJobAcquisitionEnabled() {
         return asyncJobAcquisitionEnabled;
@@ -404,6 +409,14 @@ public class AsyncJobExecutorConfiguration {
 
     public void setTenantId(String tenantId) {
         this.tenantId = tenantId;
+    }
+
+    public Duration getMaxJobAge() {
+        return maxJobAge;
+    }
+
+    public void setMaxJobAge(Duration maxJobAge) {
+        this.maxJobAge = maxJobAge;
     }
 
 }
