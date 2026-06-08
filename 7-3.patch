@@ -1,0 +1,149 @@
+diff --git a/modules/flowable-engine/src/main/java/org/flowable/engine/ProcessEngineConfiguration.java b/modules/flowable-engine/src/main/java/org/flowable/engine/ProcessEngineConfiguration.java
+index d11c7fe355..01d8e73bfd 100755
+--- a/modules/flowable-engine/src/main/java/org/flowable/engine/ProcessEngineConfiguration.java
++++ b/modules/flowable-engine/src/main/java/org/flowable/engine/ProcessEngineConfiguration.java
+@@ -121,6 +121,17 @@ public abstract class ProcessEngineConfiguration extends AbstractBuildableEngine
+     protected AsyncTaskExecutor asyncHistoryTaskExecutor;
+     protected boolean shutdownAsyncHistoryTaskExecutor;
+ 
++    protected Duration asyncExecutorMaxJobAge;
++
++    public Duration getAsyncExecutorMaxJobAge() {
++        return asyncExecutorMaxJobAge;
++    }
++
++    public ProcessEngineConfiguration setAsyncExecutorMaxJobAge(Duration asyncExecutorMaxJobAge) {
++        this.asyncExecutorMaxJobAge = asyncExecutorMaxJobAge;
++        return this;
++    }
++
+     /** define the default wait time for a failed job in seconds */
+     protected int defaultFailedJobWaitTime = 10;
+     /** define the default wait time for a failed async job in seconds */
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java
+index 8eb46cb3cb..86c6b33097 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/ProcessEngineAutoConfiguration.java
+@@ -84,7 +84,8 @@ import tools.jackson.databind.ObjectMapper;
+     FlowableProcessProperties.class,
+     FlowableAppProperties.class,
+     FlowableIdmProperties.class,
+-    FlowableEventRegistryProperties.class
++    FlowableEventRegistryProperties.class,
++    FlowableAsyncExecutorProperties.class
+ })
+ @AutoConfiguration(after = {
+     FlowableJpaAutoConfiguration.class,
+@@ -107,11 +108,13 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+     protected final FlowableMailProperties mailProperties;
+     protected final FlowableHttpProperties httpProperties;
+     protected final FlowableAutoDeploymentProperties autoDeploymentProperties;
++    protected final FlowableAsyncExecutorProperties asyncExecutorProperties;
+ 
+     public ProcessEngineAutoConfiguration(FlowableProperties flowableProperties, FlowableProcessProperties processProperties,
+         FlowableAppProperties appProperties, FlowableIdmProperties idmProperties, 
+         FlowableEventRegistryProperties eventProperties, FlowableMailProperties mailProperties,
+-        FlowableHttpProperties httpProperties, FlowableAutoDeploymentProperties autoDeploymentProperties) {
++        FlowableHttpProperties httpProperties, FlowableAutoDeploymentProperties autoDeploymentProperties,
++        FlowableAsyncExecutorProperties asyncExecutorProperties) {
+         
+         super(flowableProperties);
+         this.processProperties = processProperties;
+@@ -121,6 +124,7 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+         this.mailProperties = mailProperties;
+         this.httpProperties = httpProperties;
+         this.autoDeploymentProperties = autoDeploymentProperties;
++        this.asyncExecutorProperties = asyncExecutorProperties;
+     }
+ 
+     @Bean
+@@ -236,6 +240,10 @@ public class ProcessEngineAutoConfiguration extends AbstractSpringEngineAutoConf
+         conf.setAsyncExecutorActivate(flowableProperties.isAsyncExecutorActivate());
+         conf.setAsyncHistoryExecutorActivate(flowableProperties.isAsyncHistoryExecutorActivate());
+ 
++        if (asyncExecutorProperties.getMaxJobAge() != null) {
++            conf.setAsyncExecutorMaxJobAge(asyncExecutorProperties.getMaxJobAge());
++        }
++
+         conf.setMailServerHost(mailProperties.getHost());
+         conf.setMailServerPort(mailProperties.getPort());
+         conf.setMailServerSSLPort(mailProperties.getSSLPort());
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json
+index 050d700a1e..71b92d9443 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/resources/META-INF/additional-spring-configuration-metadata.json
+@@ -470,6 +470,12 @@
+       "name": "flowable.process-definition-location-suffixes",
+       "defaultValue": "**.bpmn20.xml,**.bpmn"
+     },
++    {
++      "sourceType": "org.flowable.spring.boot.FlowableAsyncExecutorProperties",
++      "name": "flowable.async-executor.max-job-age",
++      "type": "java.time.Duration",
++      "description": "The maximum age of a job before it is considered expired."
++    },
+     {
+       "sourceType": "org.flowable.spring.boot.cmmn.FlowableCmmnProperties",
+       "name": "flowable.cmmn.resource-suffixes",
+diff --git a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java
+index 8ae9daef37..bad852969d 100644
+--- a/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java
++++ b/modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/test/java/org/flowable/test/spring/boot/process/ProcessEngineAutoConfigurationTest.java
+@@ -102,6 +102,57 @@ public class ProcessEngineAutoConfigurationTest {
+         .withUserConfiguration(CustomUserEngineConfigurerConfiguration.class)
+         .withClassLoader(new FilteredClassLoader(EntityManagerFactory.class));
+ 
++    @Test
++    public void asyncExecutorMaxJobAgeProperty() {
++        contextRunner.withPropertyValues(
++            "flowable.async-executor.max-job-age=PT10M"
++        ).run(context -> {
++            ProcessEngine engine = context.getBean(ProcessEngine.class);
++            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
++
++            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isEqualTo(Duration.ofMinutes(10));
++
++            deleteDeployments(engine);
++        });
++    }
++
++    @Test
++    public void asyncExecutorMaxJobAgeNotSetByDefault() {
++        contextRunner.run(context -> {
++            ProcessEngine engine = context.getBean(ProcessEngine.class);
++            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
++
++            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isNull();
++
++            deleteDeployments(engine);
++        });
++    }
++
++    @Test
++    public void asyncExecutorMaxJobAgeOverride() {
++        contextRunner.withPropertyValues(
++            "flowable.async-executor.max-job-age=PT5M"
++        ).run(context -> {
++            ProcessEngine engine = context.getBean(ProcessEngine.class);
++            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
++
++            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isEqualTo(Duration.ofMinutes(5));
++
++            deleteDeployments(engine);
++        });
++
++        contextRunner.withPropertyValues(
++            "flowable.async-executor.max-job-age=PT30M"
++        ).run(context -> {
++            ProcessEngine engine = context.getBean(ProcessEngine.class);
++            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
++
++            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isEqualTo(Duration.ofMinutes(30));
++
++            deleteDeployments(engine);
++        });
++    }
++
+     @Test
+     public void httpProperties() {
+         contextRunner.withPropertyValues(

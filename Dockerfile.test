@@ -1,0 +1,8 @@
+FROM maven:3.9.7-eclipse-temurin-21-alpine
+
+WORKDIR /app
+
+COPY pom.xml .
+COPY modules modules
+
+RUN mvn test -Dtest=MaxJobAgeSpringBootTest,ProcessEngineAutoConfigurationTest#asyncExecutorMaxJobAgeProperty+ProcessEngineAutoConfigurationTest#asyncExecutorMaxJobAgeNotSetByDefault+ProcessEngineAutoConfigurationTest#asyncExecutorMaxJobAgeOverride -pl modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure -DfailIfNoTests=false --no-transfer-progress

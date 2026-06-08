@@ -121,6 +121,17 @@ public abstract class ProcessEngineConfiguration extends AbstractBuildableEngine
     protected AsyncTaskExecutor asyncHistoryTaskExecutor;
     protected boolean shutdownAsyncHistoryTaskExecutor;
 
+    protected Duration asyncExecutorMaxJobAge;
+
+    public Duration getAsyncExecutorMaxJobAge() {
+        return asyncExecutorMaxJobAge;
+    }
+
+    public ProcessEngineConfiguration setAsyncExecutorMaxJobAge(Duration asyncExecutorMaxJobAge) {
+        this.asyncExecutorMaxJobAge = asyncExecutorMaxJobAge;
+        return this;
+    }
+
     /** define the default wait time for a failed job in seconds */
     protected int defaultFailedJobWaitTime = 10;
     /** define the default wait time for a failed async job in seconds */

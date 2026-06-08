@@ -103,6 +103,57 @@ public class ProcessEngineAutoConfigurationTest {
         .withClassLoader(new FilteredClassLoader(EntityManagerFactory.class));
 
     @Test
+    public void asyncExecutorMaxJobAgeProperty() {
+        contextRunner.withPropertyValues(
+            "flowable.async-executor.max-job-age=PT10M"
+        ).run(context -> {
+            ProcessEngine engine = context.getBean(ProcessEngine.class);
+            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
+
+            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isEqualTo(Duration.ofMinutes(10));
+
+            deleteDeployments(engine);
+        });
+    }
+
+    @Test
+    public void asyncExecutorMaxJobAgeNotSetByDefault() {
+        contextRunner.run(context -> {
+            ProcessEngine engine = context.getBean(ProcessEngine.class);
+            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
+
+            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isNull();
+
+            deleteDeployments(engine);
+        });
+    }
+
+    @Test
+    public void asyncExecutorMaxJobAgeOverride() {
+        contextRunner.withPropertyValues(
+            "flowable.async-executor.max-job-age=PT5M"
+        ).run(context -> {
+            ProcessEngine engine = context.getBean(ProcessEngine.class);
+            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
+
+            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isEqualTo(Duration.ofMinutes(5));
+
+            deleteDeployments(engine);
+        });
+
+        contextRunner.withPropertyValues(
+            "flowable.async-executor.max-job-age=PT30M"
+        ).run(context -> {
+            ProcessEngine engine = context.getBean(ProcessEngine.class);
+            ProcessEngineConfiguration engineConfiguration = engine.getProcessEngineConfiguration();
+
+            assertThat(engineConfiguration.getAsyncExecutorMaxJobAge()).isEqualTo(Duration.ofMinutes(30));
+
+            deleteDeployments(engine);
+        });
+    }
+
+    @Test
     public void httpProperties() {
         contextRunner.withPropertyValues(
             "flowable.http.useSystemProperties=true",
